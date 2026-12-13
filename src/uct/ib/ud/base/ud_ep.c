@@ -422,7 +422,8 @@ static void uct_ud_ep_timer(ucs_wtimer_t *self)
     }
 
     last_send = ucs_max(ep->tx.send_time, ep->tx.resend_time);
-    now       = ucs_twheel_get_time(&iface->tx.timer);
+    /* A send or resend may be newer than the current timer sweep. */
+    now       = ucs_max(ucs_twheel_get_time(&iface->tx.timer), last_send);
     diff      = now - last_send;
     if (diff > iface->tx.tick) {
         if (diff > 3 * iface->tx.tick) {

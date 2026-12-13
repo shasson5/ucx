@@ -948,6 +948,37 @@ UCS_TEST_P(test_ud, stale_crep_on_reused_ep_id, "UD_LINGER_TIMEOUT=1s") {
     EXPECT_FALSE(ucs_queue_is_empty(&ep(m_e1)->tx.window));
 }
 
+UCS_TEST_P(test_ud, timer_before_last_send)
+{
+    disable_async(m_e1);
+    disable_async(m_e2);
+    connect();
+    flush();
+
+    set_tx_win(m_e1, 16);
+    ASSERT_UCS_OK(tx(m_e1));
+
+    uct_ud_ep_t *ud_ep       = ep(m_e1);
+    uct_ud_iface_t *ud_iface = iface(m_e1);
+    const auto window        = ud_ep->ca.cwnd;
+
+    ASSERT_FALSE(uct_ud_ep_ctl_op_check(ud_ep, UCT_UD_EP_OP_ACK_REQ |
+                                               UCT_UD_EP_OP_RESEND));
+    ASSERT_EQ(0u, ud_ep->tx.resend_count);
+
+    /* Both timestamps can advance after the time captured by a timer sweep. */
+    ud_ep->tx.send_time   = ucs_twheel_get_time(&ud_iface->tx.timer) + 1;
+    ud_ep->tx.resend_time = ud_ep->tx.send_time + 1;
+    ucs_wtimer_remove(&ud_iface->tx.timer, &ud_ep->timer);
+    ud_ep->timer.cb(&ud_ep->timer);
+
+    EXPECT_EQ(window, ud_ep->ca.cwnd);
+    EXPECT_TRUE(ud_ep->timer.is_active);
+
+    /* Disconnect before progressing any deferred timeout callback. */
+    m_e1->destroy_ep(0);
+}
+
 /* Stale private endpoint must be released after its peer is gone, so that it is
  * not reused by a connection which is matched by the same conn_sn. */
 UCS_TEST_P(test_ud, stale_private_ep_reuse, "UD_LINGER_TIMEOUT=1s",
